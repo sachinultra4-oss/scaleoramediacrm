@@ -20,7 +20,6 @@ import {
   Loader2,
   Plus,
   MessageSquareDashed,
-  Zap,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { GatedButton } from "@/components/ui/gated-button";
@@ -52,8 +51,7 @@ import {
   blankButtonsPayload,
 } from "@/components/interactive/interactive-builder";
 import { validateInteractivePayload } from "@/lib/whatsapp/interactive";
-import type { InteractiveMessagePayload, QuickReply } from "@/types";
-import { QuickReplyPicker } from "./quick-reply-picker";
+import type { InteractiveMessagePayload } from "@/types";
 
 /** Media content types an agent can send from the composer. */
 export type ComposerMediaKind = "image" | "video" | "document" | "audio";
@@ -159,12 +157,10 @@ export function MessageComposer({
     return () => mq.removeEventListener?.("change", apply);
   }, []);
 
-  // Interactive-message builder dialog + quick-reply picker.
+  // Interactive-message builder dialog.
   const [interactiveOpen, setInteractiveOpen] = useState(false);
   const [interactivePayload, setInteractivePayload] =
     useState<InteractiveMessagePayload>(blankButtonsPayload);
-  const [savingQuickReply, setSavingQuickReply] = useState(false);
-  const [quickReplyOpen, setQuickReplyOpen] = useState(false);
 
   // Media attachment state. `draft` holds an uploaded-but-not-yet-sent
   // attachment; `busy` covers the upload/transcode window.
@@ -285,68 +281,6 @@ export function MessageComposer({
     setInteractiveOpen(false);
     onClearReply?.();
   }, [interactivePayload, onSendInteractive, replyTo?.id, onClearReply]);
-
-  // Persist the current builder payload as a reusable interactive snippet.
-  const saveAsQuickReply = useCallback(async () => {
-    const result = validateInteractivePayload(interactivePayload);
-    if (!result.ok) {
-      toast.error(result.error);
-      return;
-    }
-    const title = window
-      .prompt(t("quickReplyNamePrompt"))
-      ?.trim();
-    if (!title) return;
-    setSavingQuickReply(true);
-    try {
-      const res = await fetch("/api/quick-replies", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title,
-          kind: "interactive",
-          interactive_payload: interactivePayload,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        toast.error(data.error ?? t("quickReplySaveError"));
-        return;
-      }
-      toast.success(t("quickReplySaved"));
-    } catch {
-      toast.error(t("quickReplySaveError"));
-    } finally {
-      setSavingQuickReply(false);
-    }
-  }, [interactivePayload, t]);
-
-  // A picked quick reply: text fills the composer; interactive opens the
-  // builder pre-filled so the agent can tweak before sending.
-  const handlePickQuickReply = useCallback(
-    (qr: QuickReply) => {
-      setQuickReplyOpen(false);
-      if (qr.kind === "interactive" && qr.interactive_payload) {
-        openInteractiveBuilder(qr.interactive_payload);
-        return;
-      }
-      const body = qr.content_text ?? "";
-      // Separate the snippet from any existing draft with a newline so the
-      // words don't run together ("Thanks" + "we'll…" → "Thankswe'll…").
-      setText((prev) =>
-        prev && !/\s$/.test(prev) ? `${prev}\n${body}` : `${prev}${body}`,
-      );
-      requestAnimationFrame(() => {
-        adjustHeight();
-        const el = textareaRef.current;
-        if (el) {
-          el.focus();
-          el.setSelectionRange(el.value.length, el.value.length);
-        }
-      });
-    },
-    [openInteractiveBuilder, adjustHeight],
-  );
 
   // Upload a captured file to chat-media and stage it as a draft.
   const stageUpload = useCallback(
@@ -663,10 +597,6 @@ export function MessageComposer({
                 <MessageSquareDashed className="mr-2 h-4 w-4" />
                 {t("interactiveMessage")}
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setQuickReplyOpen(true)}>
-                <Zap className="mr-2 h-4 w-4" />
-                {t("quickReplies")}
-              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
 
@@ -742,18 +672,6 @@ export function MessageComposer({
             />
           </div>
           <DialogFooter>
-            <Button
-              variant="outline"
-              disabled={savingQuickReply}
-              onClick={saveAsQuickReply}
-            >
-              {savingQuickReply ? (
-                <Loader2 className="mr-1 h-4 w-4 animate-spin" />
-              ) : (
-                <Zap className="mr-1 h-4 w-4" />
-              )}
-              {t("saveAsQuickReply")}
-            </Button>
             <Button onClick={sendInteractive}>
               <Send className="mr-1 h-4 w-4" />
               {t("send")}
@@ -761,13 +679,6 @@ export function MessageComposer({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-
-      {/* Quick-reply picker. */}
-      <QuickReplyPicker
-        open={quickReplyOpen}
-        onOpenChange={setQuickReplyOpen}
-        onPick={handlePickQuickReply}
-      />
     </div>
   );
 }

@@ -52,7 +52,6 @@ const pageTitles: Record<string, string> = {
   "/reports": "reports",
   "/pipelines": "pipelines",
   "/broadcasts": "broadcasts",
-  "/automations": "automations",
   "/team": "team",
   "/admin": "admin",
   "/settings": "settings",
@@ -142,7 +141,7 @@ export function Header({ onOpenSidebar }: HeaderProps) {
 
   return (
     <>
-      <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border bg-background/95 px-4 backdrop-blur-md lg:px-6">
+      <header className="liquid-glass-bar flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border/60 px-4 lg:px-6">
         <div className="flex min-w-0 items-center gap-2">
           <button
             type="button"

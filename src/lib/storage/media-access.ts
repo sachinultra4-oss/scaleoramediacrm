@@ -1,4 +1,4 @@
-import { supabaseAdmin } from "@/lib/flows/admin-client";
+import { supabaseAdmin } from "@/lib/supabase/admin-client";
 import { getT } from "@/lib/i18n/translate";
 import { parseMediaUrl, type MediaBucket, type MediaOwner } from "./media-ref";
 

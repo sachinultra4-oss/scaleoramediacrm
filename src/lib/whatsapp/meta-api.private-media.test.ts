@@ -6,7 +6,7 @@ const OTHER = "99999999-8888-7777-6666-555555555555";
 
 const h = vi.hoisted(() => ({ signed: [] as string[] }));
 
-vi.mock("@/lib/flows/admin-client", () => ({
+vi.mock("@/lib/supabase/admin-client", () => ({
   supabaseAdmin: () => ({
     storage: {
       from: (bucket: string) => ({

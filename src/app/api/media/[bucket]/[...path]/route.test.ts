@@ -35,7 +35,7 @@ vi.mock('@/lib/api/v1/respond', () => ({
   ),
 }))
 
-vi.mock('@/lib/flows/admin-client', () => ({
+vi.mock('@/lib/supabase/admin-client', () => ({
   supabaseAdmin: () => ({
     from: () => {
       let userId = ''

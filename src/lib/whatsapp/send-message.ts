@@ -35,7 +35,8 @@ import {
   type InteractiveMessagePayload,
 } from '@/lib/whatsapp/interactive';
 import { decrypt, encrypt, isLegacyFormat } from '@/lib/whatsapp/encryption';
-import { supabaseAdmin } from '@/lib/flows/admin-client';
+import { supabaseAdmin } from '@/lib/supabase/admin-client';
+import { isYCloudConfig, sendYCloudTextMessage } from '@/lib/whatsapp/ycloud';
 import {
   phoneVariants,
   isRecipientNotAllowedError,
@@ -416,6 +417,30 @@ export async function sendMessageToConversation(
   // back to the contact so the next send goes straight through.
   let waMessageId = '';
   let workingPhone = sendTarget;
+
+  if (isYCloudConfig(config)) {
+    if (messageType !== 'text') {
+      throw new SendMessageError(
+        'bad_request',
+        'YCloud simple mode currently supports text messages. Connect Meta Cloud API for templates and interactive menus.',
+        400
+      );
+    }
+    try {
+      const ycResult = await sendYCloudTextMessage({
+        apiKey: accessToken,
+        from: config.phone_number_id,
+        to: sendTarget,
+        body: contentText!,
+        replyToMessageId: contextMessageId,
+      });
+      waMessageId = ycResult.wamid || ycResult.id;
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Unknown YCloud API error';
+      throw new SendMessageError('meta_error', `YCloud API error: ${message}`, 502);
+    }
+  } else {
   try {
     // Variants only make sense for a phone number — a BSUID is opaque
     // and has exactly one correct form, so it gets a single attempt.
@@ -446,6 +471,7 @@ export async function sendMessageToConversation(
       err instanceof Error ? err.message : 'Unknown Meta API error';
     console.error('[send-message] Meta send failed for all variants:', message);
     throw new SendMessageError('meta_error', `Meta API error: ${message}`, 502);
+  }
   }
 
   if (hasValidPhone && workingPhone !== sanitizedPhone) {

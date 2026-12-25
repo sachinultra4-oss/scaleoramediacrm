@@ -2,9 +2,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 // Shared, hoisted state the module mocks close over. Reset per test.
 const h = vi.hoisted(() => ({
-  runAutomationsForTrigger: vi.fn(),
-  resumeAwaitingReply: vi.fn(),
-  dispatchInboundToFlows: vi.fn(),
   dispatchWebhookEvent: vi.fn(),
   applyMessageStatus: vi.fn(),
   state: {
@@ -274,13 +271,6 @@ vi.mock('@/lib/whatsapp/template-webhook', () => ({
     field.startsWith('message_template_'),
   handleTemplateWebhookChange: vi.fn(),
 }))
-vi.mock('@/lib/automations/engine', () => ({
-  runAutomationsForTrigger: h.runAutomationsForTrigger,
-  resumeAwaitingReply: h.resumeAwaitingReply,
-}))
-vi.mock('@/lib/flows/engine', () => ({
-  dispatchInboundToFlows: h.dispatchInboundToFlows,
-}))
 vi.mock('@/lib/webhooks/deliver', () => ({
   dispatchWebhookEvent: h.dispatchWebhookEvent,
 }))
@@ -408,19 +398,8 @@ beforeEach(() => {
     buffer: Buffer.alloc(2048),
     contentType: 'image/jpeg',
   })
-  h.dispatchInboundToFlows.mockResolvedValue({ consumed: false })
-  h.resumeAwaitingReply.mockResolvedValue(false)
   h.dispatchWebhookEvent.mockResolvedValue(undefined)
   h.applyMessageStatus.mockResolvedValue([])
-  h.runAutomationsForTrigger.mockImplementation(() => {
-    h.state.automationStarted++
-    return new Promise<void>((resolve) => {
-      setTimeout(() => {
-        h.state.automationCompleted++
-        resolve()
-      }, 0)
-    })
-  })
 })
 
 describe('inbound webhook: idempotent insert (#367)', () => {
@@ -436,7 +415,6 @@ describe('inbound webhook: idempotent insert (#367)', () => {
     })
     // Downstream side effects ran exactly once.
     expect(h.state.rpcCalls).toHaveLength(1)
-    expect(h.dispatchInboundToFlows).toHaveBeenCalledTimes(1)
     expect(h.dispatchWebhookEvent).toHaveBeenCalledTimes(1)
   })
 
@@ -449,8 +427,6 @@ describe('inbound webhook: idempotent insert (#367)', () => {
     expect(h.state.upsertCalls).toHaveLength(1)
     // None of the downstream side effects fire on a replay.
     expect(h.state.rpcCalls).toHaveLength(0)
-    expect(h.dispatchInboundToFlows).not.toHaveBeenCalled()
-    expect(h.runAutomationsForTrigger).not.toHaveBeenCalled()
     expect(h.dispatchWebhookEvent).not.toHaveBeenCalled()
   })
 })
@@ -517,25 +493,6 @@ describe('inbound webhook: template quick-reply buttons (#478)', () => {
       interactive_reply_id: 'YES_INTERESTED',
       reply_to_message_id: null,
     })
-  })
-
-  it('routes the tap to flows and fires the interactive_reply trigger', async () => {
-    await runWebhook(templateButtonTap)
-
-    expect(h.dispatchInboundToFlows).toHaveBeenCalledWith(
-      expect.objectContaining({
-        message: {
-          kind: 'interactive_reply',
-          reply_id: 'YES_INTERESTED',
-          reply_title: 'Yes, interested',
-          meta_message_id: 'wamid.BTN1',
-        },
-      }),
-    )
-    const triggers = h.runAutomationsForTrigger.mock.calls.map(
-      (call) => (call[0] as { triggerType: string }).triggerType,
-    )
-    expect(triggers).toContain('interactive_reply')
   })
 
   it('falls back to the label when the template button carries no payload', async () => {
@@ -742,18 +699,6 @@ describe('inbound webhook: inbound media is mirrored (#466)', () => {
     expect(mockGetMediaUrl).not.toHaveBeenCalled()
     expect(h.state.storageUploads).toHaveLength(0)
     expect(h.state.upsertCalls[0].row).toMatchObject({ media_type: null })
-  })
-})
-
-describe('inbound webhook: after() awaits automations (#368)', () => {
-  it('every triggered automation settles before the after() callback resolves', async () => {
-    await runWebhook()
-
-    // first_inbound_message + new_message_received + keyword_match.
-    expect(h.state.automationStarted).toBe(3)
-    // If the dispatches were fire-and-forget, completed would still be 0
-    // here — the callback would have resolved before the timers fired.
-    expect(h.state.automationCompleted).toBe(3)
   })
 })
 
@@ -1176,44 +1121,6 @@ describe('status webhook: failed statuses keep Meta\'s reason (#535)', () => {
   })
 })
 
-describe('inbound webhook: automation waiting for a reply', () => {
-  const triggersFired = () =>
-    h.runAutomationsForTrigger.mock.calls.map(
-      (call) => (call[0] as { triggerType: string }).triggerType,
-    )
-
-  it('offers the message to a waiting automation before any trigger fires', async () => {
-    await runWebhook()
-
-    expect(h.resumeAwaitingReply).toHaveBeenCalledWith(
-      expect.objectContaining({
-        context: expect.objectContaining({ message_text: 'hello' }),
-      }),
-    )
-    // Nothing was waiting, so the content triggers fire as normal.
-    expect(triggersFired()).toEqual(
-      expect.arrayContaining(['new_message_received', 'keyword_match']),
-    )
-  })
-
-  it('suppresses content triggers when a waiting automation took it', async () => {
-    h.resumeAwaitingReply.mockResolvedValue(true)
-
-    await runWebhook()
-
-    expect(triggersFired()).not.toContain('new_message_received')
-    expect(triggersFired()).not.toContain('keyword_match')
-  })
-
-  it('leaves the message to a flow that consumed it', async () => {
-    h.dispatchInboundToFlows.mockResolvedValue({ consumed: true })
-
-    await runWebhook()
-
-    expect(h.resumeAwaitingReply).not.toHaveBeenCalled()
-  })
-})
-
 describe('inbound webhook: oversized body cap', () => {
   it('answers 413 for a body over the cap and schedules no processing', async () => {
     const before = h.state.afterCallbacks.length
@@ -1288,21 +1195,7 @@ describe('status webhook: scoped to the receiving number', () => {
   })
 })
 
-describe('inbound webhook: first_inbound_message fires once', () => {
-  const firstInboundRuns = () =>
-    h.runAutomationsForTrigger.mock.calls.filter(
-      ([arg]) => arg.triggerType === 'first_inbound_message',
-    ).length
-
-  it('claims the conversation atomically so a concurrent second message does not refire it', async () => {
-    await runWebhook()
-    h.state.afterCallbacks = []
-    await runWebhook({ ...TEXT_MESSAGE, id: 'wamid.TEST2' })
-
-    expect(h.state.firstInboundClaims).toBe(2)
-    expect(firstInboundRuns()).toBe(1)
-  })
-
+describe('inbound webhook: first_inbound_message', () => {
   it('does not claim on a replayed delivery', async () => {
     h.state.messageUpsertResult = []
     await runWebhook()

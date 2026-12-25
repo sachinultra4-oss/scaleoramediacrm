@@ -16,7 +16,7 @@ vi.mock('@/lib/webhooks/ssrf', () => ({
   isDeliverableUrl: vi.fn(async () => true),
 }));
 
-vi.mock('@/lib/flows/admin-client', () => ({
+vi.mock('@/lib/supabase/admin-client', () => ({
   supabaseAdmin: () => ({
     storage: {
       from: (bucket: string) => ({

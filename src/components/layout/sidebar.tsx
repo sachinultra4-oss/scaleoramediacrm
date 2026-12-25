@@ -28,9 +28,7 @@ import {
   UserCog,
   Users,
   UsersRound,
-  Workflow,
   X,
-  Zap,
 } from "lucide-react";
 import type { AccountRole } from "@/lib/auth/roles";
 import {
@@ -92,8 +90,6 @@ const navItems: NavItem[] = [
   { href: "/reports", labelKey: "reports", icon: BarChart3 },
   { href: "/pipelines", labelKey: "pipelines", icon: GitBranch },
   { href: "/broadcasts", labelKey: "broadcasts", icon: Radio },
-  { href: "/automations", labelKey: "automations", icon: Zap },
-  { href: "/flows", labelKey: "flows", icon: Workflow },
   { href: "/team", labelKey: "team", icon: UsersRound },
   { href: "/notifications", labelKey: "notifications", icon: Bell },
 ];
@@ -176,9 +172,9 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
 
       <aside
         className={cn(
-          "fixed inset-y-0 left-0 z-40 flex h-full w-64 flex-col border-r border-border bg-sidebar transition-all duration-200 ease-out will-change-transform",
+          "liquid-glass-bar fixed inset-y-0 left-0 z-40 flex h-full w-64 flex-col border-r border-border/60 transition-all duration-200 ease-out will-change-transform",
           open ? "translate-x-0" : "-translate-x-full",
-          "lg:static lg:z-0 lg:translate-x-0",
+          "lg:static lg:z-10 lg:translate-x-0",
           collapsed ? "lg:w-[72px]" : "lg:w-64",
         )}
         aria-label={t("primaryNav")}

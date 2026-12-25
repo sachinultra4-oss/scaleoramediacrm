@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getCurrentAccount, requireRole, toErrorResponse } from '@/lib/auth/account';
+import { supabaseAdmin } from '@/lib/supabase/admin-client';
 import { encrypt } from '@/lib/whatsapp/encryption';
 import {
   fetchYCloudPhoneNumbers,
@@ -10,11 +11,19 @@ import {
 export async function GET() {
   try {
     const ctx = await getCurrentAccount();
-    const { data } = await ctx.supabase
+    const { data, error } = await supabaseAdmin()
       .from('whatsapp_config')
       .select('id, phone_number_id, waba_id, status, updated_at')
       .eq('account_id', ctx.accountId)
       .maybeSingle();
+
+    if (error) {
+      console.error('[whatsapp/ycloud/config] GET failed:', error);
+      return NextResponse.json(
+        { connected: false, error: 'Failed to load WhatsApp configuration' },
+        { status: 500 },
+      );
+    }
 
     if (!data || !isYCloudConfig(data)) {
       return NextResponse.json({ connected: false });
@@ -79,23 +88,71 @@ export async function POST(request: Request) {
       );
     }
 
-    const encrypted = encrypt(apiKey);
+    const db = supabaseAdmin();
 
-    const { error } = await ctx.supabase.from('whatsapp_config').upsert(
-      {
-        account_id: ctx.accountId,
-        user_id: ctx.userId,
-        waba_id: 'ycloud',
-        phone_number_id: phoneNumber,
-        access_token: encrypted,
-        verify_token: webhookSecret,
-        status: 'connected',
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: 'account_id' },
-    );
+    // Check if another workspace already claims this phone number
+    const { data: claimed, error: claimedError } = await db
+      .from('whatsapp_config')
+      .select('account_id')
+      .eq('phone_number_id', phoneNumber)
+      .neq('account_id', ctx.accountId)
+      .maybeSingle();
+
+    if (claimedError) {
+      console.error('[whatsapp/ycloud/config] phone check failed:', claimedError);
+      return NextResponse.json(
+        { error: 'Failed to validate phone number availability' },
+        { status: 500 },
+      );
+    }
+
+    if (claimed) {
+      return NextResponse.json(
+        { error: 'This WhatsApp phone number is already connected to another workspace.' },
+        { status: 409 },
+      );
+    }
+
+    const encrypted = encrypt(apiKey);
+    const now = new Date().toISOString();
+
+    const { data: existing, error: existingError } = await db
+      .from('whatsapp_config')
+      .select('id')
+      .eq('account_id', ctx.accountId)
+      .maybeSingle();
+
+    if (existingError) {
+      console.error('[whatsapp/ycloud/config] existing lookup failed:', existingError);
+      return NextResponse.json(
+        { error: 'Failed to check existing WhatsApp configuration' },
+        { status: 500 },
+      );
+    }
+
+    const rowData = {
+      waba_id: 'ycloud',
+      phone_number_id: phoneNumber,
+      access_token: encrypted,
+      verify_token: webhookSecret,
+      status: 'connected',
+      connected_at: now,
+      updated_at: now,
+    };
+
+    const { error } = existing
+      ? await db
+          .from('whatsapp_config')
+          .update(rowData)
+          .eq('account_id', ctx.accountId)
+      : await db.from('whatsapp_config').insert({
+          account_id: ctx.accountId,
+          user_id: ctx.userId,
+          ...rowData,
+        });
 
     if (error) {
+      console.error('[whatsapp/ycloud/config] save failed:', error);
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
@@ -112,13 +169,14 @@ export async function POST(request: Request) {
 export async function DELETE() {
   try {
     const ctx = await requireRole('admin');
-    const { error } = await ctx.supabase
+    const { error } = await supabaseAdmin()
       .from('whatsapp_config')
       .delete()
       .eq('account_id', ctx.accountId)
       .eq('waba_id', 'ycloud');
 
     if (error) {
+      console.error('[whatsapp/ycloud/config] DELETE failed:', error);
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireRole, toErrorResponse } from '@/lib/auth/account';
+import { supabaseAdmin } from '@/lib/supabase/admin-client';
 import { decrypt } from '@/lib/whatsapp/encryption';
 import { isYCloudConfig, sendYCloudTextMessage } from '@/lib/whatsapp/ycloud';
 
@@ -21,7 +22,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const { data: config } = await ctx.supabase
+    const { data: config } = await supabaseAdmin()
       .from('whatsapp_config')
       .select('phone_number_id, waba_id, access_token')
       .eq('account_id', ctx.accountId)
@@ -43,24 +44,34 @@ export async function POST(request: Request) {
     });
 
     if (body?.conversationId) {
-      const now = new Date().toISOString();
-      await ctx.supabase.from('messages').insert({
-        conversation_id: body.conversationId,
-        message_id: result.wamid || result.id,
-        sender_type: 'agent',
-        content_type: 'text',
-        content_text: text,
-        status: 'sent',
-        created_at: now,
-      });
-      await ctx.supabase
+      const { data: conv } = await ctx.supabase
         .from('conversations')
-        .update({
-          last_message_text: text,
-          last_message_at: now,
-          last_reply_at: now,
-        })
-        .eq('id', body.conversationId);
+        .select('id')
+        .eq('id', body.conversationId)
+        .eq('account_id', ctx.accountId)
+        .maybeSingle();
+
+      if (conv) {
+        const now = new Date().toISOString();
+        await ctx.supabase.from('messages').insert({
+          conversation_id: conv.id,
+          message_id: result.wamid || result.id,
+          sender_type: 'agent',
+          content_type: 'text',
+          content_text: text,
+          status: 'sent',
+          created_at: now,
+        });
+        await ctx.supabase
+          .from('conversations')
+          .update({
+            last_message_text: text,
+            last_message_at: now,
+            last_reply_at: now,
+          })
+          .eq('id', conv.id)
+          .eq('account_id', ctx.accountId);
+      }
     }
 
     return NextResponse.json({ ok: true, ...result });
